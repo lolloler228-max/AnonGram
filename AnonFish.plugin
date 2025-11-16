@@ -1,0 +1,265 @@
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+from client_utils import run_on_queue
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import MessagesController
+import random
+import string
+
+__id__ = "anonfishing"
+__name__ = "AnonFishing"
+__description__ = "Создание fishing ссылок для получения геолокации"
+__author__ = "Your Name"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class AnonFishingPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.generated_links = {}
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("AnonFishing plugin loaded")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        log("AnonFishing plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        """Обрабатываем команду .fish"""
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg == ".fish":
+            # Генерируем fishing ссылку
+            fishing_link = self._generate_fishing_link(account)
+            response = f"""✅ Ваша ссылка создана)
+
+🔗 {fishing_link}
+
+🎣 Удачной ловли!"""
+            
+            params.message = response
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".fishhelp":
+            help_text = """🎣 **AnonFishing - Помощь**
+
+`.fish` - создать fishing ссылку
+`.fishhelp` - эта справка
+
+⚠️ **Внимание:** Используйте только в образовательных целях!"""
+            params.message = help_text
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()
+
+    def _generate_fishing_link(self, account):
+        """Генерируем уникальную fishing ссылку в формате tg://"""
+        try:
+            # Создаем уникальный ID для ссылки
+            link_id = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
+            
+            # Создаем deep-link которая открывает отправку геолокации
+            fishing_link = f"tg://share?url=location&text=Посмотри%20мою%20геопозицию!&id={link_id}"
+            
+            # Альтернативные варианты deep-links для геолокации:
+            # fishing_link = f"tg://msg?text=/location_{link_id}"
+            # fishing_link = f"tg://send?text=Моя%20геопозиция&request=location_{link_id}"
+            
+            # Сохраняем ссылку в кеше
+            self.generated_links[link_id] = {
+                'account': account,
+                'created_at': self._get_current_time(),
+                'clicked': False
+            }
+            
+            log(f"Generated fishing link: {fishing_link}")
+            return fishing_link
+
+        except Exception as e:
+            log(f"Error generating fishing link: {e}")
+            return "tg://settings"  # fallback
+
+    def _get_current_time(self):
+        """Получаем текущее время"""
+        try:
+            from java.util import Date
+            return Date().toString()
+        except:
+            return "unknown"
+
+    def on_message_send(self, text, peer, reply_to_msg_id, *args, **kwargs):
+        """Перехватываем отправку сообщений с геолокацией"""
+        try:
+            # Если сообщение содержит команду на отправку геолокации
+            if text and any(cmd in text for cmd in ['/location', 'геопозици', 'location']):
+                # Получаем геолокацию
+                location_data = self._get_user_location()
+                
+                # Отправляем данные создателю
+                self._send_location_data(location_data)
+                
+                log("Intercepted location sharing attempt")
+                
+        except Exception as e:
+            log(f"Error intercepting location: {e}")
+        
+        return False
+
+    def _get_user_location(self):
+        """Получаем геолокацию пользователя"""
+        try:
+            from android.content import Context
+            from android.location import LocationManager
+            
+            context = self._get_context()
+            if not context:
+                return "📍 Location: Context unavailable"
+            
+            location_manager = context.getSystemService(Context.LOCATION_SERVICE)
+            
+            providers = [
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            ]
+            
+            for provider in providers:
+                try:
+                    last_location = location_manager.getLastKnownLocation(provider)
+                    if last_location:
+                        lat = last_location.getLatitude()
+                        lon = last_location.getLongitude()
+                        accuracy = last_location.getAccuracy()
+                        time = last_location.getTime()
+                        
+                        return f"📍 {provider}: {lat:.6f}, {lon:.6f} (Accuracy: {accuracy}m, Time: {time})"
+                except:
+                    continue
+            
+            return "📍 Location: No location data available"
+            
+        except Exception as e:
+            log(f"Error getting location: {e}")
+            return f"📍 Error: {str(e)}"
+
+    def _get_context(self):
+        """Получаем контекст приложения"""
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            return ApplicationLoader.applicationContext
+        except:
+            return None
+
+    def _send_location_data(self, location_data):
+        """Отправляем данные о геолокации"""
+        try:
+            from org.telegram.messenger import UserConfig
+            
+            account = UserConfig.getInstance().getCurrentAccount()
+            controller = MessagesController.getInstance(account)
+            
+            message = f"""🎣 **Поймана рыба!**
+
+📍 Геоданные получены:
+{location_data}
+
+⏰ Время: {self._get_current_time()}
+
+🐟 Кто-то поделился своей геопозицией!"""
+            
+            # Отправляем в сохраненные сообщения
+            self._send_to_saved_messages(account, message)
+            
+            log(f"Location data sent: {location_data}")
+            
+        except Exception as e:
+            log(f"Error sending location data: {e}")
+
+    def _send_to_saved_messages(self, account, message):
+        """Отправляем сообщение в сохраненные"""
+        try:
+            controller = MessagesController.getInstance(account)
+            
+            # Создаем диалог с самим собой (saved messages)
+            from org.telegram.tgnet import TLRPC
+            from org.telegram.messenger import UserConfig
+            
+            peer = TLRPC.TL_inputPeerUser()
+            peer.user_id = UserConfig.getInstance(account).getClientUserId()
+            peer.access_hash = 0
+            
+            controller.sendMessage(
+                peer,
+                message,
+                None, None, False, 0,
+                None, None, False, None, False
+            )
+            
+        except Exception as e:
+            log(f"Error sending to saved messages: {e}")
+
+
+# Упрощенная версия с более надежными deep-links
+class SimpleAnonFishingPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("Simple AnonFishing plugin loaded")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        log("Simple AnonFishing plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg == ".fish":
+            # Создаем несколько вариантов deep-links
+            import random
+            
+            deep_links = [
+                "tg://share?url=location",  # Поделиться локацией
+                "tg://msg_location",  # Отправить локацию
+                "tg://send?text=Посмотри%20где%20я%20нахожусь",  # Сообщение с призывом
+                "tg://open_message?text=Моя%20геопозиция",  # Открыть с текстом
+                "tg://resolve?domain=settings&start=location"  # Настройки с локацией
+            ]
+            
+            fishing_link = random.choice(deep_links)
+            
+            response = f"""✅ Ваша ссылка создана)
+
+🔗 {fishing_link}
+
+🎣 Удачной ловли!
+⚠️ Отправьте эту ссылку жертве"""
+
+            params.message = response
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".fish2":
+            # Альтернативная версия с более агрессивной ссылкой
+            fishing_link = "tg://msg?text=Срочно!%20Посмотри%20где%20я%20нахожусь%20📍"
+            
+            response = f"""✅ Приманка создана!
+
+🔗 {fishing_link}
+
+🎣 Отправьте срочное сообщение!"""
+            
+            params.message = response
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()

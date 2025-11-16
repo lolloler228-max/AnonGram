@@ -1,0 +1,72 @@
+__id__ = "anongram_badge"
+__name__ = "AnonGram/Badge"
+__description__ = "Автоматически добавляет галочку ExteraGram"
+__author__ = "roseurgent"
+__version__ = "1.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+from base_plugin import BasePlugin
+from android_utils import log
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import MessagesController, UserConfig
+
+class Plugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def on_plugin_load(self) -> None:
+        try:
+            log("AnonGram Badge plugin loaded")
+            # Сразу применяем изменения
+            self._apply_badge()
+            
+        except Exception as e:
+            log(f"Error: {e}")
+
+    def on_plugin_unload(self) -> None:
+        log("AnonGram Badge plugin unloaded")
+
+    def _apply_badge(self):
+        """Применяем бейдж к текущему пользователю"""
+        try:
+            account = UserConfig.getInstance().getCurrentAccount()
+            current_user = UserConfig.getInstance(account).getCurrentUser()
+            
+            if not current_user:
+                return
+
+            # Устанавливаем флаги напрямую
+            current_user.premium = True
+            current_user.verified = True
+            
+            # Принудительно обновляем в контроллере
+            controller = MessagesController.getInstance(account)
+            controller.putUser(current_user, True)
+            
+            # Сохраняем настройки
+            UserConfig.getInstance(account).saveConfig(False)
+            
+            log("Badge applied to current user")
+            
+        except Exception as e:
+            log(f"Error applying badge: {e}")
+
+    def on_chat_opened(self, *args, **kwargs):
+        """При каждом открытии чата обновляем бейдж"""
+        self._apply_badge()
+
+    def on_user_click(self, user_id, *args, **kwargs):
+        """При клике на пользователя"""
+        try:
+            account = UserConfig.getInstance().getCurrentAccount()
+            current_user = UserConfig.getInstance(account).getCurrentUser()
+            
+            if current_user and user_id == current_user.id:
+                BulletinHelper.show_info("👤 Этот юзер пользует AnonGram")
+                return True
+                
+        except Exception as e:
+            log(f"Error in user click: {e}")
+        
+        return False

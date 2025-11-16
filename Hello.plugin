@@ -1,0 +1,51 @@
+from base_plugin import BasePlugin
+from android_utils import log
+from client_utils import run_on_queue
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import UserConfig
+
+__id__ = "welcome_message"
+__name__ = "Welcome AnonGram"
+__description__ = "Показывает приветствие при запуске приложения"
+__author__ = "roseurgent"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class WelcomeMessagePlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.shown = False
+
+    def on_plugin_load(self):
+        """Показываем приветствие при загрузке плагина"""
+        try:
+            # Ждем немного чтобы приложение полностью запустилось
+            from java.lang import Thread
+            Thread.sleep(2000)  # 2 секунды задержки
+            
+            self._show_welcome_message()
+            log("Welcome Message plugin loaded")
+        except Exception as e:
+            log(f"Error: {e}")
+
+    def on_plugin_unload(self):
+        log("Welcome Message plugin unloaded")
+
+    def _show_welcome_message(self):
+        """Показываем приветственное сообщение"""
+        if self.shown:
+            return
+            
+        try:
+            run_on_queue(lambda: BulletinHelper.show_info("👋 Добро пожаловать в AnonGram"))
+            self.shown = True
+            log("Welcome message shown")
+        except Exception as e:
+            log(f"Error showing welcome message: {e}")
+
+    def on_chat_opened(self, *args, **kwargs):
+        """Показываем приветствие при открытии чата (альтернативный метод)"""
+        if not self.shown:
+            self._show_welcome_message()

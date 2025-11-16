@@ -1,0 +1,57 @@
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+from org.telegram.tgnet import TLRPC
+from org.telegram.messenger import ImageLocation, MessagesController
+
+__id__ = "anongram_command"
+__name__ = "AnonGram Command"
+__description__ = "Показывает информацию о AnonGram по команде .AnonGram"
+__author__ = "Your Name"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class AnonGramCommandPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("AnonGram plugin loaded")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        log("AnonGram plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg == ".AnonGram":
+            message = """AnonGram, Version: 1.00 (Beta)
+Creator: @roseurgent
+Enabled: yes
+Good Job, User!"""
+            
+            # Создаем сообщение с медиа (фото)
+            try:
+                # Создаем TL_inputMediaPhotoExternal
+                media = TLRPC.TL_inputMediaPhotoExternal()
+                media.url = "https://yandex.ru/images/touch/search?text=exteragram+%D1%8D%D1%82%D0%BE&img_url=http%3A%2F%2Fstatic17.tgcnt.ru%2Fposts%2F_0%2Fdf%2Fdfe8aa9051a2071e1df75936a90e060b.jpg&pos=3&rpt=simage"
+                media.flags = 1
+                
+                # Устанавливаем сообщение и медиа
+                params.message = message
+                params.media = media
+                
+            except Exception as e:
+                log(f"Error creating media: {e}")
+                # Если не получилось с медиа, отправляем просто текст
+                params.message = message
+            
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()

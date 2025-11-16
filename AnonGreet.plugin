@@ -1,0 +1,98 @@
+__id__ = "anongram_greeting"
+__name__ = "AnonGram/Greeting"
+__description__ = "Приветственный диалог при запуске приложения"
+__author__ = "roseurgent"
+__version__ = "1.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+from base_plugin import BasePlugin
+from android_utils import log
+from client_utils import get_last_fragment
+from ui.alert import AlertDialogBuilder
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import LocaleController
+
+class Plugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.dialog_shown = False
+
+    def on_plugin_load(self) -> None:
+        try:
+            log("AnonGram Greeting plugin loaded")
+            # Ждем немного перед показом диалога
+            from java.lang import Thread
+            Thread.sleep(2000)  # 2 секунды задержки
+            
+            self.show_greeting_dialog()
+            
+        except Exception as e:
+            log(f"Error: {e}")
+
+    def on_plugin_unload(self) -> None:
+        log("AnonGram Greeting plugin unloaded")
+
+    def show_greeting_dialog(self):
+        """Показываем приветственный диалог"""
+        try:
+            if self.dialog_shown:
+                return
+                
+            fragment = get_last_fragment()
+            if not fragment or not hasattr(fragment, 'getParentActivity'):
+                # Пробуем еще раз через некоторое время
+                from java.lang import Thread
+                Thread.sleep(3000)
+                fragment = get_last_fragment()
+                if not fragment or not hasattr(fragment, 'getParentActivity'):
+                    return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("AnonGram")
+            builder.set_message("Как ваши дела?")
+            
+            def on_good_click(dialog, which):
+                BulletinHelper.show_success("Отлично! Рады это слышать 😊")
+                self.dialog_shown = True
+                
+            def on_bad_click(dialog, which):
+                BulletinHelper.show_info("Надеемся, что всё наладится! 💫")
+                self.dialog_shown = True
+                
+            def on_ok_click(dialog, which):
+                BulletinHelper.show_info("Хорошего дня! 🚀")
+                self.dialog_shown = True
+
+            builder.set_positive_button("😊 Хорошо", on_good_click)
+            builder.set_neutral_button("😐 Нормально", on_ok_click)
+            builder.set_negative_button("😔 Плохо", on_bad_click)
+            
+            # Не даем закрыть диалог по клику вне его
+            builder.set_cancelable(False)
+            
+            builder.show()
+            self.dialog_shown = True
+            log("Greeting dialog shown")
+
+        except Exception as e:
+            log(f"Error showing greeting dialog: {e}")
+            # Пробуем показать простой баннер если диалог не сработал
+            try:
+                BulletinHelper.show_info("AnonGram: Как ваши дела?")
+            except:
+                pass
+
+    def on_chat_opened(self, dialog_id, *args, **kwargs):
+        """При открытии чата проверяем не показан ли диалог"""
+        try:
+            if not self.dialog_shown:
+                from java.lang import Thread
+                Thread.sleep(1000)
+                self.show_greeting_dialog()
+        except Exception as e:
+            log(f"Error in chat opened: {e}")

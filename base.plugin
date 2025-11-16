@@ -1,0 +1,456 @@
+"""
+╔══════════════════════════════════════════════════════════════╗
+║                                                              ║
+║  ███╗   ███╗ █████╗ ███╗   ██╗██████╗ ██████╗ ███████╗       ║
+║  ████╗ ████║██╔══██╗████╗  ██║██╔══██╗██╔══██╗██╔════╝       ║
+║  ██╔████╔██║███████║██╔██╗ ██║██║  ██║██████╔╝█████╗         ║
+║  ██║╚██╔╝██║██╔══██║██║╚██╗██║██║  ██║██╔══██╗██╔══╝         ║
+║  ██║ ╚═╝ ██║██║  ██║██║ ╚████║██████╔╝██║  ██║███████╗       ║
+║  ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═════╝ ╚═╝  ╚═╝╚══════╝       ║
+║                                                              ║  
+║         █████╗ ██╗                                           ║
+║        ██╔══██╗██║                                           ║
+║        ███████║██║    © 2024-2025                            ║
+║        ██╔══██║██║    Licensed Product                       ║
+║        ██║  ██║██║    All Rights Reserved                    ║
+║        ╚═╝  ╚═╝╚═╝                                           ║
+║                                                              ║
+║    ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░║
+║    ░ Unauthorized use, reproduction or distribution ░        ║
+║    ░ of this software is strictly prohibited        ░        ║
+║    ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░║
+║                                                              ║
+╚══════════════════════════════════════════════════════════════╝
+"""
+
+# фан факт это 1.1 версия MandreAi а скоро будет 1.2 и это будет разьеб (наверное) данный плагин был сделан ОДНИМ промтом (я токо цвета поменял кое где а то не нравилось)
+# -*- coding: utf-8 -*-
+
+# --- Metadata ---
+__id__ = "user_reviews_svaganetuta"
+__name__ = "BaseAnonGram"
+__description__ = """
+Главные функции  AnonGram
+"""
+__author__ = "roseurgent"
+__version__ = "1.0"
+__min_version__ = "11.12.0"
+__icon__ = "Swagapluginsicon/2"
+
+# --- Imports ---
+import requests
+import json
+import traceback
+from typing import Optional
+
+# ExteraGram imports
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from client_utils import get_last_fragment, get_user_config, run_on_queue
+from android_utils import run_on_ui_thread, log
+from ui.alert import AlertDialogBuilder
+from ui.bulletin import BulletinHelper
+
+# Java imports for custom dialogs
+try:
+    from hook_utils import find_class
+    EditText = find_class("android.widget.EditText")
+    LinearLayout = find_class("android.widget.LinearLayout")
+    LayoutParams = find_class("android.widget.LinearLayout$LayoutParams")
+    TextView = find_class("android.widget.TextView")
+    ScrollView = find_class("android.widget.ScrollView")
+    Color = find_class("android.graphics.Color")
+except ImportError:
+    # Fallback if running outside the exteraGram environment
+    EditText, LinearLayout, LayoutParams, TextView, ScrollView, Color = None, None, None, None, None, None
+
+# --- Constants ---
+# URL вашего сервера. Убедитесь, что он доступен с устройства.
+SERVER_URL = "http://node6.lunes.host:3225"
+
+class UserReviewsPlugin(BasePlugin):
+    """
+    Плагин для системы отзывов и информации о пользователях.
+    Добавляет кнопки в меню профиля для взаимодействия с сервером.
+    """
+
+    def on_plugin_load(self):
+        """Вызывается при загрузке плагина. Добавляем кнопки в меню."""
+        self.log("User Reviews plugin loaded.")
+        self._add_profile_menu_items()
+
+    def _add_profile_menu_items(self):
+        """Создает и добавляет 4 кнопки в меню действий профиля пользователя."""
+        # Контекст (context) будет передан в on_click обработчики автоматически
+        # Он содержит информацию о пользователе, чей профиль открыт.
+        menu_items = [
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Мнение о нем",
+                icon="msg_edit",
+                on_click=self._handle_leave_review
+            ),
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Снести Аккаунт (NotWork)",
+                icon="msg_viewreplies",
+                on_click=self._handle_view_reviews
+            ),
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Сказать инфу (Полезно)",
+                icon="msg_addfolder",
+                on_click=self._handle_add_info
+            ),
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Посмотреть информацию",
+                icon="msg_info",
+                on_click=self._handle_view_info
+            )
+        ]
+        for item in menu_items:
+            self.add_menu_item(item)
+
+    # --- Обработчики нажатий на кнопки меню ---
+
+    def _handle_leave_review(self, context: dict):
+        """Обрабатывает нажатие кнопки 'Оставить отзыв'."""
+        target_user_id = self._get_user_id_from_context(context)
+        if not target_user_id: return
+
+        # Показываем диалог для ввода текста отзыва
+        self._show_input_dialog(
+            title="Оставить отзыв",
+            hint="Введите ваш отзыв...",
+            button_text="Отправить",
+            callback=lambda text: self._submit_data(
+                endpoint="/review",
+                payload={"text": text},
+                target_user_id=target_user_id,
+                success_message="Отзыв успешно отправлен!"
+            )
+        )
+
+    def _handle_add_info(self, context: dict):
+        """Обрабатывает нажатие кнопки 'Добавить информацию'."""
+        target_user_id = self._get_user_id_from_context(context)
+        if not target_user_id: return
+
+        # Показываем диалог для ввода информации и доказательства
+        self._show_multiline_input_dialog(
+            title="Добавить информацию",
+            hint1="Введите информацию о пользователе...",
+            hint2="Ссылка на доказательство (пруф)...",
+            button_text="Отправить на проверку",
+            callback=lambda info, proof: self._submit_data(
+                endpoint="/info",
+                payload={"text": info, "proof": proof},
+                target_user_id=target_user_id,
+                success_message="Информация принята, и ждёт одобрения"
+            )
+        )
+
+    def _handle_view_reviews(self, context: dict):
+        """Обрабатывает нажатие кнопки 'Посмотреть отзывы'."""
+        target_user_id = self._get_user_id_from_context(context)
+        if not target_user_id: return
+        
+        # Запрашиваем и отображаем отзывы
+        self._fetch_and_show_data(
+            endpoint=f"/reviews/{target_user_id}",
+            title="Отзывы о пользователе",
+            item_formatter=lambda item: f"💬 {item['text']}\n👤 Автор: {item['author_user_id']}"
+        )
+
+    def _handle_view_info(self, context: dict):
+        """Обрабатывает нажатие кнопки 'Посмотреть информацию'."""
+        target_user_id = self._get_user_id_from_context(context)
+        if not target_user_id: return
+
+        # Запрашиваем и отображаем проверенную информацию
+        self._fetch_and_show_data(
+            endpoint=f"/info/{target_user_id}",
+            title="Информация о пользователе",
+            item_formatter=lambda item: f"ℹ️ {item['text']}\n\n🔗 Пруф:\n{item['proof']}"
+        )
+
+    # --- UI Хелперы (Диалоговые окна) ---
+
+    def _show_spinner(self, title: str) -> AlertDialogBuilder:
+        """Показывает диалог с индикатором загрузки."""
+        fragment = get_last_fragment()
+        if not fragment or not fragment.getParentActivity(): return None
+        
+        spinner = AlertDialogBuilder(fragment.getParentActivity(), AlertDialogBuilder.ALERT_TYPE_SPINNER)
+        spinner.set_title(title)
+        spinner.set_cancelable(False)
+        run_on_ui_thread(spinner.show)
+        return spinner
+
+    def _show_input_dialog(self, title: str, hint: str, button_text: str, callback: callable):
+        """Показывает диалог с одним полем для ввода текста."""
+        if not EditText:
+            self.log("Required Java classes not found for dialog.")
+            run_on_ui_thread(lambda: BulletinHelper.show_error("Ошибка: Компоненты UI не найдены."))
+            return
+
+        def dialog_action():
+            try:
+                fragment = get_last_fragment()
+                context = fragment.getParentActivity() if fragment else None
+                if not context: return
+
+                layout = LinearLayout(context)
+                layout.setOrientation(LinearLayout.VERTICAL)
+                density = context.getResources().getDisplayMetrics().density
+                padding = int(20 * density)
+                layout.setPadding(padding, padding, padding, padding)
+
+                input_field = EditText(context)
+                input_field.setHint(hint)
+                # Устанавливаем белый цвет текста
+                input_field.setTextColor(Color.WHITE)
+                input_field.setHintTextColor(Color.GRAY)
+                layout.addView(input_field)
+
+                builder = AlertDialogBuilder(context)
+                builder.set_title(title)
+                builder.set_view(layout)
+                builder.set_positive_button(button_text, lambda d, w: callback(input_field.getText().toString()))
+                builder.set_negative_button("Отмена", lambda d, w: d.dismiss())
+                builder.show()
+            except Exception:
+                self.log(f"Error showing input dialog: {traceback.format_exc()}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Не удалось открыть диалог."))
+        
+        run_on_ui_thread(dialog_action)
+
+    def _show_multiline_input_dialog(self, title: str, hint1: str, hint2: str, button_text: str, callback: callable):
+        """Показывает диалог с двумя полями для ввода."""
+        if not EditText or not LinearLayout:
+            self.log("Required Java classes not found for dialog.")
+            run_on_ui_thread(lambda: BulletinHelper.show_error("Ошибка: Компоненты UI не найдены."))
+            return
+
+        def dialog_action():
+            try:
+                fragment = get_last_fragment()
+                context = fragment.getParentActivity() if fragment else None
+                if not context: return
+
+                layout = LinearLayout(context)
+                layout.setOrientation(LinearLayout.VERTICAL)
+                density = context.getResources().getDisplayMetrics().density
+                padding = int(20 * density)
+                layout.setPadding(padding, padding, padding, padding)
+
+                input_field1 = EditText(context)
+                input_field1.setHint(hint1)
+                # Устанавливаем белый цвет текста
+                input_field1.setTextColor(Color.WHITE)
+                input_field1.setHintTextColor(Color.GRAY)
+                layout.addView(input_field1)
+                
+                # Добавляем отступ между полями
+                space = TextView(context)
+                space.setHeight(int(10 * density))
+                layout.addView(space)
+
+                input_field2 = EditText(context)
+                input_field2.setHint(hint2)
+                # Устанавливаем белый цвет текста
+                input_field2.setTextColor(Color.WHITE)
+                input_field2.setHintTextColor(Color.GRAY)
+                layout.addView(input_field2)
+
+                builder = AlertDialogBuilder(context)
+                builder.set_title(title)
+                builder.set_view(layout)
+                builder.set_positive_button(button_text, lambda d, w: callback(input_field1.getText().toString(), input_field2.getText().toString()))
+                builder.set_negative_button("Отмена", lambda d, w: d.dismiss())
+                builder.show()
+            except Exception:
+                self.log(f"Error showing multiline input dialog: {traceback.format_exc()}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Не удалось открыть диалог."))
+
+        run_on_ui_thread(dialog_action)
+
+    def _show_data_dialog(self, title: str, items: list):
+        """Показывает диалог со списком полученных данных."""
+        def dialog_action():
+            fragment = get_last_fragment()
+            context = fragment.getParentActivity() if fragment else None
+            if not context: return
+
+            if not items:
+                builder = AlertDialogBuilder(context)
+                builder.set_title(title)
+                builder.set_message("Здесь пока ничего нет.")
+                builder.set_positive_button("Закрыть", lambda d, w: d.dismiss())
+                builder.show()
+            else:
+                # Создаем кастомный диалог с прокруткой для лучшего отображения длинного текста
+                self._show_scrollable_content_dialog(context, title, items)
+        
+        run_on_ui_thread(dialog_action)
+
+    def _show_scrollable_content_dialog(self, context, title: str, items: list):
+        """Создает диалог с прокруткой для отображения длинного содержимого."""
+        try:
+            if not ScrollView or not TextView or not LinearLayout:
+                # Fallback к стандартному диалогу
+                builder = AlertDialogBuilder(context)
+                builder.set_title(title)
+                builder.set_items(items, lambda d, w: d.dismiss())
+                builder.set_positive_button("Закрыть", lambda d, w: d.dismiss())
+                builder.show()
+                return
+
+            # Создаем основной layout
+            main_layout = LinearLayout(context)
+            main_layout.setOrientation(LinearLayout.VERTICAL)
+            density = context.getResources().getDisplayMetrics().density
+            padding = int(16 * density)
+            main_layout.setPadding(padding, padding, padding, padding)
+
+            # Создаем ScrollView для прокрутки
+            scroll_view = ScrollView(context)
+            scroll_params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                int(400 * density)  # Максимальная высота
+            )
+            scroll_view.setLayoutParams(scroll_params)
+
+            # Создаем внутренний layout для содержимого
+            content_layout = LinearLayout(context)
+            content_layout.setOrientation(LinearLayout.VERTICAL)
+            content_layout.setPadding(padding, padding, padding, padding)
+
+            # Добавляем каждый элемент как отдельный TextView
+            for i, item in enumerate(items):
+                item_text = TextView(context)
+                item_text.setText(item)
+                item_text.setTextColor(Color.WHITE)
+                item_text.setTextSize(14)
+                item_text.setPadding(0, int(8 * density), 0, int(16 * density))
+                # Включаем перенос текста
+                item_text.setSingleLine(False)
+                item_text.setMaxLines(20)  # Максимум 20 строк на элемент
+                
+                content_layout.addView(item_text)
+                
+                # Добавляем разделитель между элементами (кроме последнего)
+                if i < len(items) - 1:
+                    separator = TextView(context)
+                    separator.setText("─" * 40)
+                    separator.setTextColor(Color.GRAY)
+                    separator.setPadding(0, int(4 * density), 0, int(8 * density))
+                    content_layout.addView(separator)
+
+            scroll_view.addView(content_layout)
+            main_layout.addView(scroll_view)
+
+            # Создаем и показываем диалог
+            builder = AlertDialogBuilder(context)
+            builder.set_title(title)
+            builder.set_view(main_layout)
+            builder.set_positive_button("Закрыть", lambda d, w: d.dismiss())
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error creating scrollable dialog: {e}")
+            # Fallback к обычному диалогу
+            builder = AlertDialogBuilder(context)
+            builder.set_title(title)
+            builder.set_items(items, lambda d, w: d.dismiss())
+            builder.set_positive_button("Закрыть", lambda d, w: d.dismiss())
+            builder.show()
+
+    # --- Логика взаимодействия с сервером ---
+
+    def _submit_data(self, endpoint: str, payload: dict, target_user_id: int, success_message: str):
+        """
+        Отправляет данные на сервер в фоновом потоке.
+        - endpoint: Путь API на сервере (например, '/review').
+        - payload: Данные для отправки (словарь).
+        - target_user_id: ID пользователя, к которому относятся данные.
+        - success_message: Сообщение для отображения при успехе.
+        """
+        spinner = self._show_spinner("Отправка данных...")
+
+        def network_task():
+            try:
+                # Добавляем ID автора и цели в отправляемые данные
+                author_user_id = get_user_config().getClientUserId()
+                full_payload = {
+                    "target_user_id": target_user_id,
+                    "author_user_id": author_user_id,
+                    **payload
+                }
+                
+                # Комментарий: Отправляем POST-запрос на сервер для сохранения данных.
+                # Этот вызов выполняется в фоновом потоке, чтобы не блокировать интерфейс.
+                response = requests.post(f"{SERVER_URL}{endpoint}", json=full_payload, timeout=20)
+                
+                # Проверяем, успешен ли ответ сервера
+                if response.status_code == 200:
+                    run_on_ui_thread(lambda: BulletinHelper.show_success(success_message))
+                else:
+                    error_msg = response.json().get("error", f"Технические Неполадки: Функция сломана")
+                    run_on_ui_thread(lambda: BulletinHelper.show_error(error_msg))
+
+            except requests.exceptions.RequestException as e:
+                self.log(f"Network error submitting data: {e}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Ошибка сети. Проверьте подключение."))
+            except Exception:
+                self.log(f"Error in _submit_data: {traceback.format_exc()}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Произошла неизвестная ошибка."))
+            finally:
+                if spinner: run_on_ui_thread(spinner.dismiss)
+
+        run_on_queue(network_task)
+
+    def _fetch_and_show_data(self, endpoint: str, title: str, item_formatter: callable):
+        """
+        Получает данные с сервера и отображает их в диалоге.
+        - endpoint: Путь API для GET-запроса.
+        - title: Заголовок для диалогового окна.
+        - item_formatter: Функция для форматирования каждого элемента списка.
+        """
+        spinner = self._show_spinner("Загрузка данных...")
+
+        def network_task():
+            try:
+                # Комментарий: Отправляем GET-запрос на сервер для получения данных.
+                # Этот вызов также выполняется в фоновом потоке.
+                response = requests.get(f"{SERVER_URL}{endpoint}", timeout=20)
+
+                if response.status_code == 200:
+                    data = response.json()
+                    # Форматируем каждый элемент для отображения в списке
+                    formatted_items = [item_formatter(item) for item in data]
+                    run_on_ui_thread(lambda: self._show_data_dialog(title, formatted_items))
+                else:
+                    error_msg = response.json().get("error", f"Ошибка сервера: {response.status_code}")
+                    run_on_ui_thread(lambda: BulletinHelper.show_error(error_msg))
+
+            except requests.exceptions.RequestException as e:
+                self.log(f"Network error fetching data: {e}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Ошибка сети. Проверьте подключение."))
+            except Exception:
+                self.log(f"Error in _fetch_and_show_data: {traceback.format_exc()}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error("Произошла неизвестная ошибка."))
+            finally:
+                if spinner: run_on_ui_thread(spinner.dismiss)
+
+        run_on_queue(network_task)
+
+    # --- Вспомогательные утилиты ---
+
+    def _get_user_id_from_context(self, context: dict) -> Optional[int]:
+        """Извлекает ID пользователя из контекста меню."""
+        user = context.get("user")
+        if not user:
+            run_on_ui_thread(lambda: BulletinHelper.show_error("Не удалось определить пользователя."))
+            return None
+        return user.id

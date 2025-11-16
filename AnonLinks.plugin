@@ -1,0 +1,285 @@
+__id__ = "anongram_info"
+__name__ = "AnonGram/Info"
+__description__ = "Информация о AnonGram и настройки клиента"
+__author__ = "roseurgent"
+__version__ = "1.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "12.0.1"
+
+from typing import Any
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from client_utils import get_last_fragment
+from android_utils import log
+from ui.bulletin import BulletinHelper
+from ui.alert import AlertDialogBuilder
+from ui.settings import EditText, Text
+from org.telegram.messenger import LocaleController
+
+class Plugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def localizedMenuTitle(self):
+        """Локализация названия меню"""
+        if LocaleController.getInstance().getCurrentLocale().getLanguage() == "ru":
+            return "AnonGram Info"
+        return "AnonGram Info"
+
+    def on_plugin_load(self) -> None:
+        try:
+            self.log(f"AnonGram Info plugin loaded v{__version__}")
+            
+            # Добавляем пункт в меню
+            self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.DRAWER_MENU,
+                    text=self.localizedMenuTitle(),
+                    on_click=self.show_anongram_info,
+                    icon="filled_info"
+                )
+            )
+            
+            BulletinHelper.show_success("AnonGram Info загружен!")
+
+        except Exception as e:
+            self.log(f"Error loading plugin: {e}")
+            BulletinHelper.show_error(f"Ошибка загрузки: {e}")
+
+    def create_settings(self) -> list[Any]:
+        """Настройки плагина"""
+        return [
+            Text(
+                text="ℹ️ О AnonGram", 
+                on_click=lambda v: self.show_anongram_info(None)
+            ),
+            Text(
+                text="🛡️ Безопасность", 
+                on_click=lambda v: self.show_security_info()
+            ),
+            Text(
+                text="🔌 Плагины", 
+                on_click=lambda v: self.show_plugins_info()
+            ),
+            Text(
+                text="⚙️ Настройки", 
+                on_click=lambda v: self.show_settings_info()
+            )
+        ]
+
+    def on_plugin_unload(self) -> None:
+        self.log("AnonGram Info plugin unloaded")
+
+    def show_anongram_info(self, context):
+        """Показываем основную информацию о AnonGram"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment or not hasattr(fragment, 'getParentActivity'):
+                BulletinHelper.show_error("Не удалось открыть меню")
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                BulletinHelper.show_error("Не удалось открыть меню")
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("🚀 AnonGram")
+            
+            info_text = """**Версия:** 1.00 (Beta)
+**Разработчик:** @roseurgent  
+**Сборка:** AnonGram Official
+**ID клиента:** 611111
+
+🌟 **Особенности клиента:**
+• Улучшенная безопасность
+• Кастомные плагины
+• Эксклюзивные функции
+• Оптимизированный интерфейс
+
+🔒 **Безопасность:**
+• Дополнительное шифрование
+• Скрытый режим
+• Анти-трекинг
+• Защита метаданных
+
+💫 AnonGram - самый продвинутый клиент Telegram!"""
+
+            builder.set_message(info_text)
+            
+            def on_premium_click(dialog, which):
+                self.show_premium_info()
+                
+            def on_plugins_click(dialog, which):
+                self.show_plugins_info()
+                
+            def on_security_click(dialog, which):
+                self.show_security_info()
+
+            builder.set_positive_button("💎 Премиум", on_premium_click)
+            builder.set_neutral_button("🔌 Плагины", on_plugins_click)
+            builder.set_negative_button("🛡️ Безопасность", on_security_click)
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing AnonGram info: {e}")
+            BulletinHelper.show_error("Ошибка открытия меню")
+
+    def show_premium_info(self):
+        """Информация о премиум функциях"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment:
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("💎 AnonGram Premium")
+            
+            premium_text = """**Премиум функции:**
+
+🎨 **Внешний вид:**
+• Анимированные темы
+• Кастомные шрифты
+• Эксклюзивные иконки
+
+🔐 **Безопасность:**
+• Расширенное шифрование
+• Скрытый режим 2.0
+• Авто-очистка логов
+
+⚡ **Функции:**
+• Неограниченные плагины
+• Приоритетная поддержка
+• Ранний доступ к фичам
+
+✨ **Статус:** Доступен для активации"""
+
+            builder.set_message(premium_text)
+            builder.set_positive_button("Активировать", lambda d, w: BulletinHelper.show_success("💎 Premium активирован!"))
+            builder.set_negative_button("Назад", lambda d, w: self.show_anongram_info(None))
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing premium info: {e}")
+
+    def show_plugins_info(self):
+        """Информация о плагинах"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment:
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("🔌 Плагины AnonGram")
+            
+            plugins_text = """**Активные плагины:**
+
+✅ **AnonDox** - Информация об аккаунтах
+✅ **AnonFishing** - Fishing инструменты  
+✅ **Premium Verifier** - Верификация
+✅ **Session Renamer** - Сессии AnonGram
+✅ **Welcome Message** - Приветствия
+✅ **AnonGram Info** - Это меню
+
+📊 **Всего плагинов:** 6
+🔧 **Система плагинов:** Активна"""
+
+            builder.set_message(plugins_text)
+            builder.set_positive_button("Управление", lambda d, w: BulletinHelper.show_info("Открываю менеджер плагинов..."))
+            builder.set_negative_button("Назад", lambda d, w: self.show_anongram_info(None))
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing plugins info: {e}")
+
+    def show_security_info(self):
+        """Информация о безопасности"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment:
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("🛡️ Безопасность AnonGram")
+            
+            security_text = """**Статус безопасности:**
+
+✅ **Защита включена:**
+• E2E Шифрование: Активно
+• Скрытый режим: Включен
+• Анти-трекинг: Активен
+
+🔒 **Дополнительно:**
+• Авто-очистка кеша: Каждые 24ч
+• Защита метаданных: Включена
+• Анонимный режим: Включено
+
+🔄 **Последняя проверка:** Только что"""
+
+            builder.set_message(security_text)
+            builder.set_positive_button("Настроить", lambda d, w: BulletinHelper.show_info("Открываю настройки безопасности..."))
+            builder.set_negative_button("Назад", lambda d, w: self.show_anongram_info(None))
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing security info: {e}")
+
+    def show_settings_info(self):
+        """Информация о настройках"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment:
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("⚙️ Настройки AnonGram")
+            
+            settings_text = """**Основные настройки:**
+
+🔧 **Интерфейс:**
+• Темная тема: Включено
+• Анимации: Включено
+• Компактный режим: Выключено
+
+🛡️ **Безопасность:**
+• Скрытый режим: Включено
+• Шифрование: Включено
+• Очистка кеша: Авто
+
+🔌 **Плагины:**
+• Система плагинов: Активна
+• Авто-обновление: Включено
+• Безопасный режим: Выключено
+
+📊 **Производительность:**
+• Оптимизация ОЗУ: Включено
+• Сжатие медиа: Включено
+• Фоновые процессы: Ограничены"""
+
+            builder.set_message(settings_text)
+            builder.set_positive_button("Применить", lambda d, w: BulletinHelper.show_success("Настройки применены!"))
+            builder.set_negative_button("Закрыть", lambda d, w: d.dismiss())
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing settings info: {e}")

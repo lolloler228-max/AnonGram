@@ -1,0 +1,140 @@
+from base_plugin import BasePlugin
+from android_utils import log
+from client_utils import get_last_fragment
+from ui.alert import AlertDialogBuilder
+from org.telegram.messenger import AndroidUtilities
+from android.text import InputType
+from java.lang import System
+
+__id__ = "anongram_activator"
+__name__ = "AnonGram Activator"
+__description__ = "Требует ключ для активации AnonGram"
+__author__ = "Your Name"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class AnonGramActivatorPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self.activated = False
+
+    def on_plugin_load(self):
+        """Показываем диалог активации при загрузке плагина"""
+        try:
+            # Проверяем, был ли уже активирован
+            if self.get_setting("activated", "false") == "true":
+                self.activated = True
+                log("AnonGram already activated")
+                return
+                
+            # Ждем немного перед показом диалога
+            from java.lang import Thread
+            Thread.sleep(1000)
+            
+            self._show_activation_dialog()
+            log("Activation dialog shown")
+            
+        except Exception as e:
+            log(f"Error: {e}")
+
+    def _show_activation_dialog(self):
+        """Показываем диалог активации"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment or not hasattr(fragment, 'getParentActivity'):
+                # Если не получилось получить контекст, вылетаем
+                self._crash_app()
+                return
+                
+            context = fragment.getParentActivity()
+            if not context:
+                self._crash_app()
+                return
+
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("🔐 Активация AnonGram")
+            builder.set_message("Введите ключ для активации AnonGram")
+
+            # Создаем поле ввода
+            from org.telegram.ui.Components import EditTextBoldCursor
+            edit_text = EditTextBoldCursor(context)
+            edit_text.setSingleLine(True)
+            edit_text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            edit_text.setHint("Ключ активации...")
+            
+            # Настройка внешнего вида
+            try:
+                from org.telegram.ui.ActionBar import Theme
+                edit_text.setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
+                edit_text.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray3))
+                edit_text.setBackgroundResource(0)
+            except:
+                pass
+            
+            # Устанавливаем отступы
+            padding = AndroidUtilities.dp(16)
+            edit_text.setPadding(padding, padding, padding, padding)
+            
+            builder.set_view(edit_text)
+
+            def on_positive_click(dialog, which):
+                try:
+                    entered_key = edit_text.getText().toString().strip()
+                    correct_key = "FreeAnonGram999"
+                    
+                    if entered_key == correct_key:
+                        # Активация успешна
+                        self.activated = True
+                        self.set_setting("activated", "true")
+                        from ui.bulletin import BulletinHelper
+                        BulletinHelper.show_success("✅ AnonGram активирован!")
+                        log("AnonGram activated successfully")
+                    else:
+                        # Неверный ключ - вылетаем
+                        self._crash_app()
+                        
+                except Exception as e:
+                    log(f"Error in activation: {e}")
+                    self._crash_app()
+
+            def on_negative_click(dialog, which):
+                # При отмене тоже вылетаем
+                self._crash_app()
+
+            def on_dismiss(dialog):
+                # При закрытии диалога проверяем активацию
+                if not self.activated:
+                    self._crash_app()
+
+            builder.set_positive_button("Активировать", on_positive_click)
+            builder.set_negative_button("Отмена", on_negative_click)
+            builder.set_on_dismiss_listener(on_dismiss)
+            
+            # Не даем закрыть диалог по клику вне его
+            builder.set_cancelable(False)
+            
+            builder.show()
+
+        except Exception as e:
+            log(f"Error showing activation dialog: {e}")
+            self._crash_app()
+
+    def _crash_app(self):
+        """Завершаем работу приложения"""
+        try:
+            log("Invalid activation key - crashing app")
+            # Несколько способов завершить приложение
+            System.exit(0)
+        except:
+            try:
+                import os
+                os._exit(0)
+            except:
+                # Последний способ - через Runtime
+                from java.lang import Runtime
+                Runtime.getRuntime().exit(0)
+
+    def on_plugin_unload(self):
+        log("AnonGram Activator plugin unloaded")

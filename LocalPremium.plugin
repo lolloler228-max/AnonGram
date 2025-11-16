@@ -1,0 +1,106 @@
+from android_utils import log
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from java import jclass
+from client_utils import run_on_queue
+from ui.bulletin import BulletinHelper
+
+__id__ = "localPremium"
+__name__ = "AnonGram/Premium"
+__version__ = "1.0"
+__author__ = "roseurgent"
+__description__ = "Unlock Local Premium"
+__min_version__ = "11.9.1"
+__icon__ = "aizawa_use_03/83"
+
+class BeforeHookedTrue:
+
+    def before_hooked_method(self, param):
+        param.setResult(True)
+
+class BeforeHookedFalse:
+
+    def before_hooked_method(self, param):
+        param.setResult(False)
+
+class LocalPremiumHook(BasePlugin):
+
+    def __init__(self):
+        super().__init__()
+        self.premium_enabled = False
+        self.hooks_installed = False
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("LocalPremium plugin loaded - use .hook to enable premium")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        self._remove_hooks()
+        log("LocalPremium plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg == ".hook":
+            if not self.premium_enabled:
+                self._install_hooks()
+                params.message = "✅ Premium features enabled!"
+                self.premium_enabled = True
+                log("Premium hooks enabled")
+            else:
+                params.message = "⚠️ Premium already enabled!"
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".hookoff":
+            if self.premium_enabled:
+                self._remove_hooks()
+                params.message = "❌ Premium features disabled!"
+                self.premium_enabled = False
+                log("Premium hooks disabled")
+                
+                # Показываем сообщение о необходимости перезагрузки
+                run_on_queue(lambda: BulletinHelper.show_info("⚠️ Для выключения нужна перезагрузка приложения"))
+                
+            else:
+                params.message = "⚠️ Premium already disabled!"
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()
+
+    def _install_hooks(self):
+        """Устанавливаем хуки для премиум функций"""
+        try:
+            if self.hooks_installed:
+                return
+
+            clazz = jclass("org.telegram.messenger.UserConfig")
+            self.hook_method(clazz.getClass().getDeclaredMethod("isPremium"), BeforeHookedTrue())
+            self.hook_method(clazz.getClass().getDeclaredMethod("hasPremiumOnAccounts"), BeforeHookedTrue())
+            
+            clazz2 = jclass("org.telegram.messenger.MessagesController")
+            self.hook_method(clazz2.getClass().getDeclaredMethod("premiumFeaturesBlocked"), BeforeHookedFalse())
+            
+            self.hooks_installed = True
+            log("Premium hooks installed")
+            
+        except Exception as e:
+            log(f"Error installing hooks: {str(e)}")
+
+    def _remove_hooks(self):
+        """Убираем все хуки"""
+        try:
+            # Сохраняем ссылки на хуки при установке
+            if hasattr(self, '_hook_refs'):
+                for hook_ref in self._hook_refs:
+                    self.unhook_method(hook_ref)
+                self._hook_refs = []
+            
+            self.hooks_installed = False
+            self.premium_enabled = False
+            log("All hooks removed")
+            
+        except Exception as e:
+            log(f"Error removing hooks: {str(e)}")

@@ -1,0 +1,178 @@
+__id__ = "anongram_premium"
+__name__ = "AnonGram/Premium"
+__description__ = "Активация премиум функций AnonGram"
+__author__ = "roseurgent"
+__version__ = "1.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "12.0.1"
+
+from typing import Any
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from client_utils import get_last_fragment
+from android_utils import log
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import MessagesController, UserConfig
+from org.telegram.tgnet import TLRPC
+from org.telegram.messenger import LocaleController
+
+class Plugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def localizedMenuTitle(self):
+        """Локализация названия меню"""
+        if LocaleController.getInstance().getCurrentLocale().getLanguage() == "ru":
+            return "Activate Premium"
+        return "Activate Premium"
+
+    def on_plugin_load(self) -> None:
+        try:
+            self.log(f"AnonGram Premium plugin loaded v{__version__}")
+            
+            # Добавляем пункт в меню для активации премиума
+            self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.DRAWER_MENU,
+                    text=self.localizedMenuTitle(),
+                    on_click=self.activate_premium,
+                    icon="filled_star"
+                )
+            )
+            
+            BulletinHelper.show_success("AnonGram Premium загружен!")
+
+        except Exception as e:
+            self.log(f"Error loading plugin: {e}")
+            BulletinHelper.show_error(f"Ошибка загрузки: {e}")
+
+    def create_settings(self) -> list[Any]:
+        """Настройки плагина"""
+        return [
+            Text(
+                text="⭐ Активировать Premium", 
+                on_click=lambda v: self.activate_premium(None)
+            ),
+            Text(
+                text="ℹ️ О Premium функциях", 
+                on_click=lambda v: self.show_premium_info()
+            ),
+            Text(
+                text="🔄 Проверить статус", 
+                on_click=lambda v: self.check_premium_status()
+            )
+        ]
+
+    def on_plugin_unload(self) -> None:
+        self.log("AnonGram Premium plugin unloaded")
+
+    def activate_premium(self, context):
+        """Активируем премиум путем отправки команды .hook в избранное"""
+        try:
+            account = UserConfig.getInstance().getCurrentAccount()
+            controller = MessagesController.getInstance(account)
+            
+            # Получаем ID для сохраненных сообщений (диалог с самим собой)
+            saved_messages_peer = TLRPC.TL_inputPeerUser()
+            saved_messages_peer.user_id = UserConfig.getInstance(account).getClientUserId()
+            saved_messages_peer.access_hash = 0
+            
+            # Отправляем команду .hook в сохраненные сообщения
+            controller.sendMessage(
+                saved_messages_peer,
+                ".hook",
+                None, None, False, 0,
+                None, None, False, None, False
+            )
+            
+            self.log("Premium activation command sent to saved messages")
+            BulletinHelper.show_success("✅ Premium активирован! Команда отправлена в избранное.")
+            
+            # Также устанавливаем локальный флаг премиума
+            self._set_local_premium_flag(account)
+            
+        except Exception as e:
+            self.log(f"Error activating premium: {e}")
+            BulletinHelper.show_error("Используйте .hook для активации")
+
+    def _set_local_premium_flag(self, account):
+        """Устанавливаем локальный флаг премиума"""
+        try:
+            current_user = UserConfig.getInstance(account).getCurrentUser()
+            if current_user:
+                current_user.premium = True
+                # Сохраняем настройки
+                UserConfig.getInstance(account).saveConfig(False)
+                self.log("Local premium flag set to True")
+                
+        except Exception as e:
+            self.log(f"Error setting local premium flag: {e}")
+
+    def show_premium_info(self):
+        """Показываем информацию о премиум функциях"""
+        try:
+            fragment = get_last_fragment()
+            if not fragment:
+                return
+
+            context = fragment.getParentActivity()
+            if not context:
+                return
+
+            from ui.alert import AlertDialogBuilder
+            builder = AlertDialogBuilder(context, AlertDialogBuilder.ALERT_TYPE_MESSAGE)
+            builder.set_title("💎 AnonGram Premium")
+            
+            premium_text = """**Премиум функции:**
+
+🎨 **Внешний вид:**
+• Анимированные темы
+• Кастомные шрифты
+• Эксклюзивные иконки
+• Персонализированный UI
+
+🔐 **Безопасность:**
+• Расширенное шифрование
+• Скрытый режим 2.0
+• Авто-очистка логов
+• Защита от слежки
+
+⚡ **Функции:**
+• Неограниченные плагины
+• Приоритетная поддержка
+• Ранний доступ к фичам
+• Кастомные deep-links
+
+🛠 **Для разработчиков:**
+• Расширенное API
+• Отладка плагинов
+• Тестовый режим
+• Документация
+
+✨ **Как активировать:**
+Нажмите 'Активировать Premium' для автоматической активации"""
+
+            builder.set_message(premium_text)
+            builder.set_positive_button("Активировать", lambda d, w: self.activate_premium(None))
+            builder.set_negative_button("Закрыть", lambda d, w: d.dismiss())
+            
+            builder.show()
+
+        except Exception as e:
+            self.log(f"Error showing premium info: {e}")
+
+    def check_premium_status(self):
+        """Проверяем статус премиума"""
+        try:
+            account = UserConfig.getInstance().getCurrentAccount()
+            current_user = UserConfig.getInstance(account).getCurrentUser()
+            
+            if current_user and getattr(current_user, 'premium', False):
+                BulletinHelper.show_success("✅ Premium активен!")
+                self.log("Premium status: Active")
+            else:
+                BulletinHelper.show_info("ℹ️ Premium не активирован")
+                self.log("Premium status: Inactive")
+                
+        except Exception as e:
+            self.log(f"Error checking premium status: {e}")
+            BulletinHelper.show_error("❌ Ошибка проверки статуса")

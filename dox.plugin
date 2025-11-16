@@ -1,0 +1,203 @@
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+from client_utils import run_on_queue
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import MessagesController, UserConfig
+
+__id__ = "anondox"
+__name__ = "AnonDox"
+__description__ = "Полная информация об аккаунтах Telegram"
+__author__ = "Your Name"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class AnonDoxPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("AnonDox plugin loaded")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        log("AnonDox plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        """Обрабатываем команду .dox"""
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg.startswith(".dox "):
+            username = msg.replace(".dox ", "").strip().lstrip('@')
+            if username:
+                # Сразу заменяем сообщение на "поиск"
+                params.message = f"🔍 Ищем @{username}..."
+                # Запускаем поиск и обновление сообщения
+                run_on_queue(lambda: self._search_and_update(username, account, params.peer, params.reply_to_msg_id))
+                return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".dox":
+            # Информация о текущем аккаунте
+            current_info = self._get_current_account_info(account)
+            params.message = current_info
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".doxhelp":
+            help_text = """🕵️ **AnonDox - Команды:**
+
+`.dox @username` - полная информация об аккаунте
+`.dox` - информация о вашем аккаунте  
+`.doxhelp` - эта справка
+
+💡 **Пример:** `.dox @roseurgent`"""
+            params.message = help_text
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()
+
+    def _search_and_update(self, username, account, peer, reply_to_msg_id):
+        """Ищем пользователя и обновляем сообщение"""
+        try:
+            # Сначала обновляем на "поиск в кеше"
+            self._update_message(account, peer, f"🔍 Ищем @{username} в кеше...", reply_to_msg_id)
+            
+            # Ищем в кеше
+            user_info = self._get_user_info_from_cache(username, account)
+            if user_info:
+                self._update_message(account, peer, user_info, reply_to_msg_id)
+                return
+
+            # Если не нашли в кеше, ищем через API
+            self._update_message(account, peer, f"🔍 Ищем @{username} через Telegram...", reply_to_msg_id)
+            self._search_user_by_username(username, account, peer, reply_to_msg_id)
+
+        except Exception as e:
+            log(f"Error searching user: {e}")
+            self._update_message(account, peer, f"❌ Ошибка поиска @{username}", reply_to_msg_id)
+
+    def _update_message(self, account, peer, message, reply_to_msg_id):
+        """Обновляем сообщение путем отправки нового и удаления старого"""
+        try:
+            controller = MessagesController.getInstance(account)
+            
+            # Отправляем новое сообщение
+            controller.sendMessage(
+                peer, 
+                message, 
+                None, None, False, reply_to_msg_id,
+                None, None, False, None, False
+            )
+            
+        except Exception as e:
+            log(f"Error updating message: {e}")
+
+    def _get_user_info_from_cache(self, username, account):
+        """Ищем пользователя в кеше контактов"""
+        try:
+            controller = MessagesController.getInstance(account)
+            users_dict = controller.getUsers()
+            
+            if not users_dict:
+                return None
+
+            for i in range(users_dict.size()):
+                user = users_dict.valueAt(i)
+                if not user:
+                    continue
+                    
+                user_username = getattr(user, 'username', None)
+                if user_username and user_username.lower() == username.lower():
+                    return self._format_user_info(user, f"@{username}")
+
+            return None
+
+        except Exception as e:
+            log(f"Error getting user from cache: {e}")
+            return None
+
+    def _search_user_by_username(self, username, account, peer, reply_to_msg_id):
+        """Ищем пользователя через поиск Telegram"""
+        try:
+            from org.telegram.tgnet import TLRPC
+            from org.telegram.tgnet import ConnectionsManager
+            
+            request = TLRPC.TL_contacts_resolveUsername()
+            request.username = username
+            
+            def on_response(response):
+                try:
+                    if response and hasattr(response, 'user'):
+                        user_info = self._format_user_info(response.user, f"@{username}")
+                        self._update_message(account, peer, user_info, reply_to_msg_id)
+                    else:
+                        self._update_message(account, peer, f"❌ @{username} не найден", reply_to_msg_id)
+                        
+                except Exception as e:
+                    log(f"Error in search response: {e}")
+                    self._update_message(account, peer, f"❌ Ошибка получения данных @{username}", reply_to_msg_id)
+
+            def on_error(error):
+                log(f"Search error for @{username}: {error}")
+                self._update_message(account, peer, f"❌ @{username} не найден или не существует", reply_to_msg_id)
+
+            ConnectionsManager.getInstance(account).sendRequest(request, on_response, on_error)
+
+        except Exception as e:
+            log(f"Error in user search: {e}")
+            self._update_message(account, peer, f"❌ Ошибка поиска @{username}", reply_to_msg_id)
+
+    def _get_current_account_info(self, account):
+        """Информация о текущем аккаунте"""
+        try:
+            current_user = UserConfig.getInstance(account).getCurrentUser()
+            if not current_user:
+                return "❌ Не удалось получить информацию о вашем аккаунте"
+
+            return self._format_user_info(current_user, "Ваш аккаунт")
+
+        except Exception as e:
+            log(f"Error getting current account: {e}")
+            return "❌ Ошибка получения информации о вашем аккаунте"
+
+    def _format_user_info(self, user, title):
+        """Форматируем информацию о пользователе"""
+        try:
+            first_name = getattr(user, 'first_name', 'Не указано')
+            last_name = getattr(user, 'last_name', '')
+            user_id = getattr(user, 'id', 'Неизвестно')
+            username = getattr(user, 'username', 'Не указан')
+            
+            premium = "✅ Да" if getattr(user, 'premium', False) else "❌ Нет"
+            verified = "✅ Да" if getattr(user, 'verified', False) else "❌ Нет"
+            scam = "⚠️ Да" if getattr(user, 'scam', False) else "✅ Нет"
+            fake = "⚠️ Да" if getattr(user, 'fake', False) else "✅ Нет"
+            bot = "🤖 Да" if getattr(user, 'bot', False) else "👤 Нет"
+            
+            info = f"""🕵️ **AnonDox - {title}**
+
+👤 **Основная информация:**
+├ ID: `{user_id}`
+├ Имя: {first_name}
+├ Фамилия: {last_name}
+├ Username: @{username}
+
+🏅 **Статусы:**
+├ Премиум: {premium}
+├ Верифицирован: {verified}
+├ Бот: {bot}
+├ Мошенник: {scam}
+├ Фейк: {fake}
+
+💡 **Примечание:**
+ℹ️ Некоторые данные могут быть ограничены настройками приватности пользователя"""
+
+            return info
+
+        except Exception as e:
+            log(f"Error formatting user info: {e}")
+            return f"❌ Ошибка форматирования информации о пользователе"

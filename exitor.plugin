@@ -1,0 +1,64 @@
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+from client_utils import run_on_queue
+from ui.bulletin import BulletinHelper
+from org.telegram.messenger import UserConfig, MessagesController
+
+__id__ = "exit_command"
+__name__ = "Exit AnonGram"
+__description__ = "единственный выход из anonGram по команде .exit"
+__author__ = "Your Name"
+__version__ = "1.0.0"
+__icon__ = "KeyKeyandKey_by_stickerparsebot/56"
+__min_version__ = "11.12.1"
+
+
+class ExitCommandPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("Exit Command plugin loaded")
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        log("Exit Command plugin unloaded")
+
+    def on_send_message_hook(self, account, params):
+        """Обрабатываем команду .exit"""
+        if not hasattr(params, 'message') or not isinstance(params.message, str):
+            return HookResult()
+
+        msg = params.message.strip()
+
+        if msg == ".exit":
+            # Подтверждение выхода
+            params.message = "⚠️ Вы уверены что хотите выйти из аккаунта? Отправьте .confirm для подтверждения"
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        elif msg == ".confirm":
+            # Выполняем выход
+            run_on_queue(lambda: self._logout_account(account))
+            params.message = "🚪 Выход из аккаунта..."
+            return HookResult(strategy=HookStrategy.REPLACE)
+
+        return HookResult()
+
+    def _logout_account(self, account):
+        """Выходим из аккаунта"""
+        try:
+            from org.telegram.messenger import NotificationCenter
+            from org.telegram.ui.LaunchActivity import LaunchActivity
+            
+            # Показываем уведомление
+            BulletinHelper.show_info("🔒 Выход из аккаунта...")
+            
+            # Выходим из аккаунта
+            MessagesController.getInstance(account).performLogout(0)
+            
+            log(f"Logged out from account {account}")
+            
+        except Exception as e:
+            log(f"Error logging out: {e}")
+            BulletinHelper.show_error("Ошибка при выходе из аккаунта")
